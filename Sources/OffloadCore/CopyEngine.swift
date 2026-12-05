@@ -468,8 +468,14 @@ public enum VerifiedCopy {
         var merged: [FileRecord] = []
         for file in inventory {
             if var record = existing.removeValue(forKey: file.relativePath) {
-                for destination in request.destinations where !record.destinations.contains(where: { $0.id == destination.id }) {
-                    record.destinations.append(.fresh(destination))
+                for destination in request.destinations {
+                    if let index = record.destinations.firstIndex(where: { $0.id == destination.id }) {
+                        if record.destinations[index].path == nil {
+                            record.destinations[index].path = destination.path
+                        }
+                    } else {
+                        record.destinations.append(.fresh(destination))
+                    }
                 }
                 merged.append(record)
             } else {

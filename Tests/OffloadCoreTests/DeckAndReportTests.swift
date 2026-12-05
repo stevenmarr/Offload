@@ -310,7 +310,7 @@ final class SyncAndQueueTests: XCTestCase {
         let master = try dir.folder("master")
         try dir.write(Data(repeating: 7, count: 200_000), "card/big.mov")
         let queue = try TransferQueue(storageDirectory: dir.url.appendingPathComponent("state"))
-        let id = await queue.enqueueCopy(
+        let id = try await queue.enqueueCopy(
             name: "Card A",
             source: source,
             destinations: [CopyDestination(name: "Master", role: .master, path: master.path)],

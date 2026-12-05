@@ -45,7 +45,7 @@ public enum DestFileState: String, Codable, Sendable, Equatable {
     case failed
 }
 
-public struct DestRecord: Codable, Sendable, Equatable, Identifiable {
+public struct DestRecord: Sendable, Equatable, Identifiable {
     public var id: UUID
     public var name: String
     public var role: DestinationRole
@@ -54,6 +54,8 @@ public struct DestRecord: Codable, Sendable, Equatable, Identifiable {
     public var hash: String?
     public var attempts: Int
     public var error: String?
+    /// Absolute folder this copy was written under. Older journals omit it.
+    public var path: String?
 
     public init(
         id: UUID,
@@ -63,7 +65,8 @@ public struct DestRecord: Codable, Sendable, Equatable, Identifiable {
         bytesWritten: UInt64 = 0,
         hash: String? = nil,
         attempts: Int = 0,
-        error: String? = nil
+        error: String? = nil,
+        path: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -73,10 +76,11 @@ public struct DestRecord: Codable, Sendable, Equatable, Identifiable {
         self.hash = hash
         self.attempts = attempts
         self.error = error
+        self.path = path
     }
 
     public static func fresh(_ destination: CopyDestination) -> DestRecord {
-        DestRecord(id: destination.id, name: destination.name, role: destination.role)
+        DestRecord(id: destination.id, name: destination.name, role: destination.role, path: destination.path)
     }
 }
 
@@ -284,4 +288,36 @@ public let partialSuffix = ".offload-partial"
 
 public func partialURL(for finalURL: URL) -> URL {
     URL(fileURLWithPath: finalURL.path + partialSuffix)
+}
+
+extension DestRecord: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, role, state, bytesWritten, hash, attempts, error, path
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        role = try container.decode(DestinationRole.self, forKey: .role)
+        state = try container.decode(DestFileState.self, forKey: .state)
+        bytesWritten = try container.decode(UInt64.self, forKey: .bytesWritten)
+        hash = try container.decodeIfPresent(String.self, forKey: .hash)
+        attempts = try container.decode(Int.self, forKey: .attempts)
+        error = try container.decodeIfPresent(String.self, forKey: .error)
+        path = try container.decodeIfPresent(String.self, forKey: .path)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(role, forKey: .role)
+        try container.encode(state, forKey: .state)
+        try container.encode(bytesWritten, forKey: .bytesWritten)
+        try container.encodeIfPresent(hash, forKey: .hash)
+        try container.encode(attempts, forKey: .attempts)
+        try container.encodeIfPresent(error, forKey: .error)
+        try container.encodeIfPresent(path, forKey: .path)
+    }
 }

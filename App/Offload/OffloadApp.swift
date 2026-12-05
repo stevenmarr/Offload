@@ -1,4 +1,5 @@
 import SwiftUI
+import OffloadCore
 
 @main
 struct OffloadApp: App {
@@ -15,7 +16,10 @@ struct OffloadApp: App {
         }
         .windowStyle(.titleBar)
         .commands {
-            CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .newItem) {
+                Button("New file transfer") { model.beginTransfer(with: []) }
+                    .keyboardShortcut("n", modifiers: .command)
+            }
         }
     }
 }
@@ -23,19 +27,32 @@ struct OffloadApp: App {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @State private var showSettings = false
+    @State private var showAbout = false
 
     var body: some View {
         @Bindable var model = model
         NavigationSplitView {
             VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.amber)
-                    Text("Offload").font(.headline)
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 16)
-                .padding(.bottom, 8)
+                Image("PVLLCLogo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 128)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .accessibilityLabel("Performance Video LLC")
+                Text("Offload")
+                    .font(.headline)
+                    .foregroundStyle(Theme.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 4)
+                Text("Drop a card, folder, or files")
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
                 List(AppSection.allCases, selection: $model.section) { section in
                     Label(section.rawValue, systemImage: section.symbol)
                         .tag(section)
@@ -58,9 +75,17 @@ struct RootView: View {
                 }
                 .buttonStyle(.plain)
                 .background(Theme.raised)
+                Button("About Performance Video") { showAbout = true }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
             }
             .background(Theme.sidebar)
-            .navigationSplitViewColumnWidth(min: 210, ideal: 230, max: 280)
+            .transferDropTarget()
+            .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 300)
         } detail: {
             ZStack(alignment: .top) {
                 Theme.background.ignoresSafeArea()
@@ -79,12 +104,92 @@ struct RootView: View {
         .sheet(isPresented: $showSettings) {
             ShowSettingsSheet()
         }
+        .sheet(isPresented: $model.presentNewTransfer) {
+            NewOffloadSheet()
+        }
+        .sheet(isPresented: $showAbout) {
+            AboutPerformanceVideo()
+        }
     }
 
     private var showSubtitle: String {
         let client = model.header.client.isEmpty ? "No client" : model.header.client
         let venue = model.header.venue.isEmpty ? "No venue" : model.header.venue
         return "\(client) · \(venue)"
+    }
+}
+
+struct TransferDropTarget: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @State private var targeted = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if targeted {
+                    ZStack {
+                        Theme.amber.opacity(0.18)
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Theme.amber, lineWidth: 3)
+                        VStack(spacing: 6) {
+                            Image(systemName: "square.and.arrow.down")
+                                .font(.title)
+                            Text("Drop to start a file transfer")
+                                .font(.headline)
+                            Text("Files, folders, or a mounted card")
+                                .font(.caption)
+                        }
+                        .foregroundStyle(Theme.text)
+                        .padding(16)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
+            .dropDestination(for: URL.self) { urls, _ in
+                let files = urls.filter(\.isFileURL)
+                guard !files.isEmpty else { return false }
+                for url in files {
+                    _ = url.startAccessingSecurityScopedResource()
+                }
+                let chosen = files
+                Task { @MainActor in
+                    model.beginTransfer(with: chosen)
+                }
+                return true
+            } isTargeted: { targeted = $0 }
+    }
+}
+
+extension View {
+    func transferDropTarget() -> some View {
+        modifier(TransferDropTarget())
+    }
+}
+
+private struct AboutPerformanceVideo: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image("PVLLCLogo")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 280)
+            Text("Offload \(OffloadVersion.current)")
+                .font(.headline)
+            Text(PerformanceVideo.company)
+                .font(.title3.weight(.semibold))
+            Text(PerformanceVideo.phone)
+            Text(PerformanceVideo.email)
+            Text("Verified file transfer for live events.")
+                .font(.callout)
+                .foregroundStyle(Theme.muted)
+            Button("Close") { dismiss() }
+                .keyboardShortcut(.defaultAction)
+        }
+        .padding(28)
+        .frame(width: 420)
+        .background(Theme.background)
     }
 }
 

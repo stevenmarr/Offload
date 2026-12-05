@@ -16,6 +16,7 @@
 		0FF10AD00000000000000206 /* SyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FF10AD00000000000000106 /* SyncView.swift */; };
 		0FF10AD00000000000000207 /* ReportsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FF10AD00000000000000107 /* ReportsView.swift */; };
 		0FF10AD00000000000000032 /* OffloadCore in Frameworks */ = {isa = PBXBuildFile; productRef = 0FF10AD00000000000000031 /* OffloadCore */; };
+		0FF10AD00000000000000311 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0FF10AD00000000000000310 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -28,6 +29,7 @@
 		0FF10AD00000000000000106 /* SyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncView.swift; sourceTree = "<group>"; };
 		0FF10AD00000000000000107 /* ReportsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportsView.swift; sourceTree = "<group>"; };
 		0FF10AD00000000000000300 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		0FF10AD00000000000000310 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		0FF10AD00000000000000040 /* Offload.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Offload.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -55,6 +57,7 @@
 				0FF10AD00000000000000106 /* SyncView.swift */,
 				0FF10AD00000000000000107 /* ReportsView.swift */,
 				0FF10AD00000000000000300 /* Info.plist */,
+				0FF10AD00000000000000310 /* Assets.xcassets */,
 			);
 			path = Offload;
 			sourceTree = "<group>";
@@ -133,6 +136,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0FF10AD00000000000000311 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -198,6 +202,7 @@
 				CODE_SIGNING_REQUIRED = NO;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -223,6 +228,7 @@
 				CODE_SIGNING_REQUIRED = NO;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
