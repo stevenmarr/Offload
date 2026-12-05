@@ -1,6 +1,6 @@
 import Foundation
 
-public struct MediaInfo: Codable, Sendable, Equatable {
+public struct MediaInfo: Sendable, Equatable {
     public var durationSeconds: Double?
     public var codec: String?
     public var width: Int?
@@ -9,6 +9,14 @@ public struct MediaInfo: Codable, Sendable, Equatable {
     public var frameRateLabel: String?
     public var timecode: String?
     public var thumbnailJPEG: Data?
+    public var bitRateBitsPerSecond: Double?
+    public var totalFrames: Int?
+    public var dropFrame: Bool?
+    public var container: String?
+    public var audioSampleRate: Double?
+    public var camera: String?
+    public var created: Date?
+    public var modified: Date?
 
     public init(
         durationSeconds: Double? = nil,
@@ -18,7 +26,15 @@ public struct MediaInfo: Codable, Sendable, Equatable {
         frameRate: Double? = nil,
         frameRateLabel: String? = nil,
         timecode: String? = nil,
-        thumbnailJPEG: Data? = nil
+        thumbnailJPEG: Data? = nil,
+        bitRateBitsPerSecond: Double? = nil,
+        totalFrames: Int? = nil,
+        dropFrame: Bool? = nil,
+        container: String? = nil,
+        audioSampleRate: Double? = nil,
+        camera: String? = nil,
+        created: Date? = nil,
+        modified: Date? = nil
     ) {
         self.durationSeconds = durationSeconds
         self.codec = codec
@@ -28,6 +44,14 @@ public struct MediaInfo: Codable, Sendable, Equatable {
         self.frameRateLabel = frameRateLabel
         self.timecode = timecode
         self.thumbnailJPEG = thumbnailJPEG
+        self.bitRateBitsPerSecond = bitRateBitsPerSecond
+        self.totalFrames = totalFrames
+        self.dropFrame = dropFrame
+        self.container = container
+        self.audioSampleRate = audioSampleRate
+        self.camera = camera
+        self.created = created
+        self.modified = modified
     }
 
     public var resolution: String? {
@@ -36,21 +60,27 @@ public struct MediaInfo: Codable, Sendable, Equatable {
     }
 }
 
-public struct ReportDestResult: Codable, Sendable, Equatable, Identifiable {
+public struct ReportDestResult: Sendable, Equatable, Identifiable {
     public var id: UUID
     public var name: String
     public var role: DestinationRole
     public var verified: Bool
     public var checksum: String?
     public var error: String?
+    public var path: String?
+    public var created: Date?
+    public var modified: Date?
 
-    public init(id: UUID, name: String, role: DestinationRole, verified: Bool, checksum: String?, error: String?) {
+    public init(id: UUID, name: String, role: DestinationRole, verified: Bool, checksum: String?, error: String?, path: String? = nil, created: Date? = nil, modified: Date? = nil) {
         self.id = id
         self.name = name
         self.role = role
         self.verified = verified
         self.checksum = checksum
         self.error = error
+        self.path = path
+        self.created = created
+        self.modified = modified
     }
 }
 
@@ -180,7 +210,8 @@ public enum ReportBuilder {
                     role: $0.role,
                     verified: $0.state == .verified,
                     checksum: $0.hash,
-                    error: $0.state == .verified ? nil : $0.error
+                    error: $0.state == .verified ? nil : $0.error,
+                    path: $0.path
                 )
             }
             let errors = destinations.compactMap(\.error)
@@ -494,14 +525,46 @@ public enum FFProbeParse {
                 info.frameRate = parsed.value
                 info.frameRateLabel = parsed.label
             }
+            if let frames = video["nb_frames"] as? String, let count = Int(frames) {
+                info.totalFrames = count
+            }
+            if let bits = (video["bit_rate"] as? String).flatMap(Double.init) {
+                info.bitRateBitsPerSecond = bits
+            }
         }
-        if let format = object["format"] as? [String: Any], let duration = format["duration"] as? String {
-            info.durationSeconds = Double(duration)
+        let audio = streams.first { ($0["codec_type"] as? String) == "audio" }
+        if let sample = (audio?["sample_rate"] as? String).flatMap(Double.init) {
+            info.audioSampleRate = sample
+        }
+        if let format = object["format"] as? [String: Any] {
+            if let duration = format["duration"] as? String {
+                info.durationSeconds = Double(duration)
+            }
+            info.container = containerName(format["format_name"] as? String)
+            if info.bitRateBitsPerSecond == nil, let bits = (format["bit_rate"] as? String).flatMap(Double.init) {
+                info.bitRateBitsPerSecond = bits
+            }
         }
         info.timecode = tag(timecodeStream, "timecode")
             ?? tag(video, "timecode")
             ?? tag(object["format"] as? [String: Any], "timecode")
+        if let timecode = info.timecode {
+            info.dropFrame = timecode.contains(";")
+        }
+        if info.totalFrames == nil, let duration = info.durationSeconds, let rate = info.frameRate, rate > 0 {
+            info.totalFrames = Int((duration * rate).rounded())
+        }
+        info.camera = tag(video, "com.apple.quicktime.model") ?? tag(object["format"] as? [String: Any], "com.apple.quicktime.model")
         return info
+    }
+
+    private static func containerName(_ formatName: String?) -> String? {
+        guard let formatName else { return nil }
+        let name = formatName.lowercased()
+        if name.contains("mp4") { return "MP4" }
+        if name.contains("mov") { return "MOV" }
+        if name.contains("mxf") { return "MXF" }
+        return formatName.split(separator: ",").first.map { String($0).uppercased() }
     }
 
     private static func codecName(_ stream: [String: Any]) -> String? {
@@ -569,6 +632,85 @@ public struct FFProbeRunner: Sendable {
         } catch {
             return MediaInfo()
         }
+    }
+}
+
+extension MediaInfo: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case durationSeconds, codec, width, height, frameRate, frameRateLabel, timecode, thumbnailJPEG
+        case bitRateBitsPerSecond, totalFrames, dropFrame, container, audioSampleRate, camera, created, modified
+    }
+
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        durationSeconds = try box.decodeIfPresent(Double.self, forKey: .durationSeconds)
+        codec = try box.decodeIfPresent(String.self, forKey: .codec)
+        width = try box.decodeIfPresent(Int.self, forKey: .width)
+        height = try box.decodeIfPresent(Int.self, forKey: .height)
+        frameRate = try box.decodeIfPresent(Double.self, forKey: .frameRate)
+        frameRateLabel = try box.decodeIfPresent(String.self, forKey: .frameRateLabel)
+        timecode = try box.decodeIfPresent(String.self, forKey: .timecode)
+        thumbnailJPEG = try box.decodeIfPresent(Data.self, forKey: .thumbnailJPEG)
+        bitRateBitsPerSecond = try box.decodeIfPresent(Double.self, forKey: .bitRateBitsPerSecond)
+        totalFrames = try box.decodeIfPresent(Int.self, forKey: .totalFrames)
+        dropFrame = try box.decodeIfPresent(Bool.self, forKey: .dropFrame)
+        container = try box.decodeIfPresent(String.self, forKey: .container)
+        audioSampleRate = try box.decodeIfPresent(Double.self, forKey: .audioSampleRate)
+        camera = try box.decodeIfPresent(String.self, forKey: .camera)
+        created = try box.decodeIfPresent(Date.self, forKey: .created)
+        modified = try box.decodeIfPresent(Date.self, forKey: .modified)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var box = encoder.container(keyedBy: CodingKeys.self)
+        try box.encodeIfPresent(durationSeconds, forKey: .durationSeconds)
+        try box.encodeIfPresent(codec, forKey: .codec)
+        try box.encodeIfPresent(width, forKey: .width)
+        try box.encodeIfPresent(height, forKey: .height)
+        try box.encodeIfPresent(frameRate, forKey: .frameRate)
+        try box.encodeIfPresent(frameRateLabel, forKey: .frameRateLabel)
+        try box.encodeIfPresent(timecode, forKey: .timecode)
+        try box.encodeIfPresent(thumbnailJPEG, forKey: .thumbnailJPEG)
+        try box.encodeIfPresent(bitRateBitsPerSecond, forKey: .bitRateBitsPerSecond)
+        try box.encodeIfPresent(totalFrames, forKey: .totalFrames)
+        try box.encodeIfPresent(dropFrame, forKey: .dropFrame)
+        try box.encodeIfPresent(container, forKey: .container)
+        try box.encodeIfPresent(audioSampleRate, forKey: .audioSampleRate)
+        try box.encodeIfPresent(camera, forKey: .camera)
+        try box.encodeIfPresent(created, forKey: .created)
+        try box.encodeIfPresent(modified, forKey: .modified)
+    }
+}
+
+extension ReportDestResult: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, role, verified, checksum, error, path, created, modified
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        role = try container.decode(DestinationRole.self, forKey: .role)
+        verified = try container.decode(Bool.self, forKey: .verified)
+        checksum = try container.decodeIfPresent(String.self, forKey: .checksum)
+        error = try container.decodeIfPresent(String.self, forKey: .error)
+        path = try container.decodeIfPresent(String.self, forKey: .path)
+        created = try container.decodeIfPresent(Date.self, forKey: .created)
+        modified = try container.decodeIfPresent(Date.self, forKey: .modified)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(role, forKey: .role)
+        try container.encode(verified, forKey: .verified)
+        try container.encodeIfPresent(checksum, forKey: .checksum)
+        try container.encodeIfPresent(error, forKey: .error)
+        try container.encodeIfPresent(path, forKey: .path)
+        try container.encodeIfPresent(created, forKey: .created)
+        try container.encodeIfPresent(modified, forKey: .modified)
     }
 }
 

@@ -47,6 +47,9 @@ final class AppModel {
     var reports: [JobReport] = []
     var selectedJob: UUID?
     var selectedReport: UUID?
+    var presentNewTransfer = false
+    var newTransferSources: [URL] = []
+    var transferError: String?
 
     private let queue: TransferQueue
     private let syncEngine = SyncEngine()
@@ -110,21 +113,35 @@ final class AppModel {
         }
     }
 
-    func startOffload(name: String, source: URL, destinations: [CopyDestination], algorithm: HashAlgorithm) async {
-        let id = await queue.enqueueCopy(
+    func beginTransfer(with sources: [URL]) {
+        var seen = Set<String>()
+        newTransferSources = sources.filter { seen.insert($0.path).inserted }
+        presentNewTransfer = true
+        section = .queue
+    }
+
+    func startTransfer(name: String, sources: [URL], destinations: [CopyDestination], algorithm: HashAlgorithm) async throws {
+        let id = try await queue.enqueueCopy(
             name: name,
-            source: source,
+            sources: sources,
             destinations: destinations,
             algorithm: algorithm,
             header: header
         )
         selectedJob = id
         section = .queue
+        presentNewTransfer = false
+        newTransferSources = []
     }
 
     func pause(_ id: UUID) async { await queue.pause(id) }
     func resume(_ id: UUID) async { await queue.resume(id) }
     func cancel(_ id: UUID) async { await queue.cancel(id) }
+
+    func removeJob(_ id: UUID) async throws {
+        try await queue.remove(id)
+        if selectedJob == id { selectedJob = jobs.first?.id }
+    }
 
     func addDeck(_ record: DeckRecord) {
         decks.append(record)

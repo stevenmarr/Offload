@@ -1,6 +1,6 @@
 # Offload
 
-Offload copies camera cards and recorder clips onto one or more drives and checks that every copy matches. It is meant for a live-event video engineer who needs a master, a backup, and a client drive, and a report they can hand over at the end of the night.
+Offload is Performance Video LLC's verified file-transfer app. It copies camera cards, loose files, and recorder clips onto one or more drives and checks that every copy matches. It is meant for a live-event video engineer who needs a master, a backup, and a client drive, and a report they can hand over at the end of the night.
 
 xxHash64 is the default checksum. MD5 and SHA-1 are there when a delivery spec still asks for them.
 
@@ -20,7 +20,8 @@ Tested here:
 - Ki Pro transport and clip list: the open clip is not requested, and the app will not switch the deck into Data-LAN while it is recording
 - Client-drive sync waits until a file stops changing, then copies and verifies it
 - The queue can pause, resume, finish, and reload after a restart
-- PDF, CSV, and ASC MHL reports include the client, show, venue, operator, notes, file list, and checksums
+- PDF, CSV, and ASC MHL reports include the client, show, venue, operator, notes, file list, and checksums. The PDF overview follows the ShotPut card layout and is branded Performance Video LLC
+- Choosing a folder, individual files, or a mix of both, and removing a finished job from the queue without deleting the copied media
 - ffprobe's JSON output is parsed into codec, size, frame rate, timecode, and duration
 
 Not run here, because there is no Mac:
@@ -100,8 +101,8 @@ Signing is left off in the project so it builds without an Apple Developer team.
 ### A show, in the app
 
 1. Open Show in the sidebar and fill in client, show, venue, operator, and notes. Those fields are printed on every report.
-2. Queue → New offload. Pick the card folder and at least two destinations (master and backup). Start.
-3. The queue shows each file and each drive, with speed and an ETA. Pause, resume, or cancel from the toolbar. A finished job, or a failed drive, raises a notification.
+2. Queue → New file transfer. Add a folder, individual files, or both, and at least two destinations (master and backup). You can also drop a card, folder, or files onto the sidebar. Start.
+3. The queue shows each file and each drive, with speed and an ETA. Pause, resume, or cancel from the toolbar. Remove takes a paused, canceled, failed, or finished job off the list and leaves the copied files on the drives. A finished job, or a failed drive, raises a notification.
 4. Decks. Add a HyperDeck (IP, port 9993, FTP 21) or a Ki Pro (IP, port 80). Choose the drives it should land on. Turn on Auto pull if the deck should keep feeding those drives during the show. Pull completed downloads whatever has already closed.
 5. Client drives. Add a watch folder and the client drive. Files are copied after their size stops changing, then verified. The card shows what is current, pending, or still growing.
 6. Reports. Each finished job is listed. Export PDF, CSV, or an ASC MHL for one job, or export a show PDF and CSV for every job that shares the current show name.

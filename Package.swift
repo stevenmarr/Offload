@@ -11,7 +11,11 @@ let package = Package(
         .executable(name: "offload", targets: ["offload"])
     ],
     targets: [
-        .target(name: "OffloadCore", path: "Sources/OffloadCore"),
+        .target(
+            name: "OffloadCore",
+            path: "Sources/OffloadCore",
+            resources: [.process("Resources")]
+        ),
         .executableTarget(name: "offload", dependencies: ["OffloadCore"], path: "Sources/offload"),
         .testTarget(name: "OffloadCoreTests", dependencies: ["OffloadCore"], path: "Tests/OffloadCoreTests")
     ]

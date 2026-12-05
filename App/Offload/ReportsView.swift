@@ -4,6 +4,7 @@ import OffloadCore
 
 struct ReportsView: View {
     @Environment(AppModel.self) private var model
+    @State private var exportError: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -44,6 +45,14 @@ struct ReportsView: View {
                 }
             }
         }
+        .alert("Could not write the show report", isPresented: Binding(
+            get: { exportError != nil },
+            set: { if !$0 { exportError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(exportError ?? "")
+        }
     }
 
     private var showReports: [JobReport] {
@@ -58,13 +67,19 @@ struct ReportsView: View {
         let show = ReportBuilder.show(header: model.header, jobs: showReports)
         let stamp = ISO8601DateFormatter().string(from: show.generatedAt).replacingOccurrences(of: ":", with: "-")
         let base = url.appendingPathComponent("Offload-show-\(stamp)")
-        try? PDFDocument.renderShow(show).write(to: base.appendingPathExtension("pdf"))
-        try? CSVExporter.exportShow(show).write(to: base.appendingPathExtension("csv"), atomically: true, encoding: .utf8)
+        do {
+            try PDFDocument.renderShow(show).write(to: base.appendingPathExtension("pdf"))
+            try CSVExporter.exportShow(show).write(to: base.appendingPathExtension("csv"), atomically: true, encoding: .utf8)
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } catch {
+            exportError = error.localizedDescription
+        }
     }
 }
 
 private struct ReportDetail: View {
     var report: JobReport
+    @State private var exportError: String?
 
     var body: some View {
         ScrollView {
@@ -132,6 +147,14 @@ private struct ReportDetail: View {
             }
             .padding(16)
         }
+        .alert("Could not write the report", isPresented: Binding(
+            get: { exportError != nil },
+            set: { if !$0 { exportError = nil } }
+        )) {
+            Button("OK", role: .cancel) { exportError = nil }
+        } message: {
+            Text(exportError ?? "")
+        }
     }
 
     private func stat(_ title: String, _ value: String) -> some View {
@@ -155,15 +178,19 @@ private struct ReportDetail: View {
     private func export(_ kind: ExportKind) {
         guard let folder = FolderPicker.choose(message: "Export folder") else { return }
         let safe = report.jobName.replacingOccurrences(of: "/", with: "-")
-        switch kind {
-        case .pdf:
-            try? PDFDocument.render(report).write(to: folder.appendingPathComponent("\(safe).pdf"))
-        case .csv:
-            try? CSVExporter.export(report).write(to: folder.appendingPathComponent("\(safe).csv"), atomically: true, encoding: .utf8)
-        case .mhl:
-            try? MHLExporter.write(report: report, scope: safe, to: folder.appendingPathComponent("\(safe)-mhl"))
+        do {
+            switch kind {
+            case .pdf:
+                try PDFDocument.render(report).write(to: folder.appendingPathComponent("\(safe).pdf"))
+            case .csv:
+                try CSVExporter.export(report).write(to: folder.appendingPathComponent("\(safe).csv"), atomically: true, encoding: .utf8)
+            case .mhl:
+                try MHLExporter.write(report: report, scope: safe, to: folder.appendingPathComponent("\(safe)-mhl"))
+            }
+            NSWorkspace.shared.activateFileViewerSelecting([folder])
+        } catch {
+            exportError = (error as? OffloadError)?.description ?? error.localizedDescription
         }
-        NSWorkspace.shared.activateFileViewerSelecting([folder])
     }
 }
 

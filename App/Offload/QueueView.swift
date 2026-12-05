@@ -3,7 +3,7 @@ import OffloadCore
 
 struct QueueView: View {
     @Environment(AppModel.self) private var model
-    @State private var showNew = false
+    @State private var confirmRemove = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -11,7 +11,7 @@ struct QueueView: View {
             if model.jobs.isEmpty {
                 EmptyState(
                     title: "Nothing in the queue",
-                    message: "Mount the card, choose the folder, and add a master and a backup. Offload hashes the source while it copies, then reads every destination back.",
+                    message: "Drop a card on the sidebar, or choose files and folders. Add a master and a backup. Offload hashes the source while it copies, then reads every destination back.",
                     systemImage: "shippingbox"
                 )
             } else {
@@ -32,7 +32,7 @@ struct QueueView: View {
                 }
             }
         }
-        .sheet(isPresented: $showNew) { NewOffloadSheet() }
+        .transferDropTarget()
     }
 
     private var header: some View {
@@ -49,13 +49,25 @@ struct QueueView: View {
                 if job.phase == .queued || job.phase == .running || job.phase == .paused {
                     Button("Cancel") { Task { await model.cancel(job.id) } }
                 }
+                if TransferQueue.canRemove(phase: job.phase) {
+                    Button("Remove") { confirmRemove = true }
+                }
             }
-            Button("New offload") { showNew = true }
-                .keyboardShortcut("n", modifiers: .command)
+            Button("New file transfer") { model.beginTransfer(with: []) }
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.amber)
         }
         .padding(16)
+        .confirmationDialog("Remove this transfer from the queue?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove from queue", role: .destructive) {
+                if let job = selected {
+                    Task { try? await model.removeJob(job.id) }
+                }
+            }
+            Button("Keep it", role: .cancel) {}
+        } message: {
+            Text("The job leaves the queue. Files already copied stay on the drives.")
+        }
     }
 
     private var jobList: some View {
@@ -75,6 +87,7 @@ struct QueueView: View {
             .tag(job.id)
         }
         .scrollContentBackground(.hidden)
+        .transferDropTarget()
     }
 
     private var jobDetail: some View {
@@ -187,24 +200,44 @@ struct NewOffloadSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var name = "Card"
-    @State private var source = ""
     @State private var destinations: [CopyDestination] = []
     @State private var algorithm = HashAlgorithm.xxHash64
+    @State private var startError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("New offload").font(.title2.weight(.semibold))
-            Text("Copy a card or folder to every drive at once. Each destination is hashed on its own, so a bad drive does not stop the others.")
+            Text("New file transfer").font(.title2.weight(.semibold))
+            Text("Copy files or a folder to every drive at once. Drop a card on the sidebar, or add files and folders here. Each destination is hashed on its own, so a bad drive does not stop the others.")
                 .font(.callout)
                 .foregroundStyle(Theme.muted)
             TextField("Job name", text: $name)
-            HStack {
-                Text(source.isEmpty ? "No source folder" : source).lineLimit(1).foregroundStyle(source.isEmpty ? Theme.muted : Theme.text)
-                Spacer()
-                Button("Choose source") {
-                    if let url = FolderPicker.choose(message: "Folder to offload") {
-                        source = url.path
-                        if name == "Card" { name = url.lastPathComponent }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Sources").font(.headline)
+                    Spacer()
+                    Button("Add files or folders") {
+                        let picked = FolderPicker.chooseSources(message: "Files or folders to transfer")
+                        model.newTransferSources.append(contentsOf: picked)
+                        if name == "Card", let first = picked.first {
+                            name = first.lastPathComponent
+                        }
+                    }
+                }
+                if model.newTransferSources.isEmpty {
+                    Text("No files yet. Add a folder, individual files, or drop a mounted card on the sidebar.")
+                        .font(.caption)
+                        .foregroundStyle(Theme.muted)
+                }
+                ForEach(model.newTransferSources, id: \.path) { url in
+                    HStack {
+                        Image(systemName: url.hasDirectoryPath ? "folder" : "doc")
+                            .foregroundStyle(Theme.amber)
+                        Text(url.path).lineLimit(1).font(.caption)
+                        Spacer()
+                        Button("Remove") {
+                            model.newTransferSources.removeAll { $0.path == url.path }
+                        }
+                        .buttonStyle(.borderless)
                     }
                 }
             }
@@ -240,7 +273,10 @@ struct NewOffloadSheet: View {
                 Button("Start") { Task { await start() } }
                     .buttonStyle(.borderedProminent)
                     .tint(Theme.amber)
-                    .disabled(source.isEmpty || destinations.isEmpty || name.isEmpty)
+                    .disabled(model.newTransferSources.isEmpty || destinations.isEmpty || name.isEmpty)
+            }
+            if let startError {
+                Text(startError).font(.caption).foregroundStyle(Theme.red)
             }
         }
         .padding(24)
@@ -261,8 +297,17 @@ struct NewOffloadSheet: View {
     }
 
     private func start() async {
-        await model.startOffload(name: name, source: URL(fileURLWithPath: source), destinations: destinations, algorithm: algorithm)
-        dismiss()
+        do {
+            try await model.startTransfer(
+                name: name,
+                sources: model.newTransferSources,
+                destinations: destinations,
+                algorithm: algorithm
+            )
+            dismiss()
+        } catch {
+            startError = (error as? OffloadError)?.description ?? String(describing: error)
+        }
     }
 }
 

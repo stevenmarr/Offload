@@ -8,14 +8,20 @@ import OffloadCore
 
 enum FolderPicker {
     static func choose(message: String) -> URL? {
+        chooseSources(message: message, files: false).first
+    }
+
+    /// Files and folders together, including a mounted card. Multiple selection.
+    static func chooseSources(message: String, files: Bool = true) -> [URL] {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
-        panel.canChooseFiles = false
+        panel.canChooseFiles = files
         panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false
+        panel.allowsMultipleSelection = files
         panel.prompt = "Choose"
         panel.message = message
-        return panel.runModal() == .OK ? panel.url : nil
+        guard panel.runModal() == .OK else { return [] }
+        return panel.urls
     }
 }
 
@@ -112,7 +118,7 @@ enum AVFoundationMedia {
         guard frameDuration.value > 0 else { return nil }
         let fps = Int((Double(frameDuration.timescale) / Double(frameDuration.value)).rounded())
         guard fps > 0 else { return nil }
-        let drop = CMTimeCodeFormatDescriptionGetTimeCodeFlags(format).contains(.dropFrame)
+        let drop = (CMTimeCodeFormatDescriptionGetTimeCodeFlags(format) & UInt32(kCMTimeCodeFlag_DropFrame)) != 0
         return formatTimecode(frameNumber: Int(raw), fps: fps, dropFrame: drop)
     }
 

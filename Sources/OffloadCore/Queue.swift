@@ -173,7 +173,20 @@ public actor TransferQueue {
         algorithm: HashAlgorithm,
         header: ReportHeader,
         maxAttempts: Int = 3
-    ) -> UUID {
+    ) throws -> UUID {
+        try enqueueCopy(name: name, sources: [source], destinations: destinations, algorithm: algorithm, header: header, maxAttempts: maxAttempts)
+    }
+
+    @discardableResult
+    public func enqueueCopy(
+        name: String,
+        sources: [URL],
+        destinations: [CopyDestination],
+        algorithm: HashAlgorithm,
+        header: ReportHeader,
+        maxAttempts: Int = 3
+    ) throws -> UUID {
+        let resolved = try SourceInventory.resolve(sources)
         let id = UUID()
         let stored = StoredJob(
             id: id,
@@ -182,10 +195,11 @@ public actor TransferQueue {
             algorithm: algorithm,
             header: header,
             destinations: destinations,
-            kind: .local(source: source.path),
+            kind: .local(source: resolved.root.path),
             maxAttempts: maxAttempts,
             activity: ["Queued \(name)"],
-            deckID: nil
+            deckID: nil,
+            include: resolved.include?.sorted()
         )
         jobs[id] = LiveJob(stored: stored, control: JobControl(), speeds: [:], journal: nil)
         order.append(id)
@@ -216,7 +230,8 @@ public actor TransferQueue {
             kind: .deck(endpoint: endpoint, stability: stability),
             maxAttempts: maxAttempts,
             activity: ["Queued pull from \(endpoint.name)"],
-            deckID: endpoint.id
+            deckID: endpoint.id,
+            include: nil
         )
         jobs[id] = LiveJob(stored: stored, control: JobControl(), speeds: [:], journal: nil)
         order.append(id)
@@ -277,6 +292,30 @@ public actor TransferQueue {
         publish()
         if inFlight.contains(id) {
             await job.control.cancel()
+        }
+    }
+
+    /// Drops a paused, canceled, failed, or finished job from the queue.
+    /// Files already written to a drive are left where they are.
+    public func remove(_ id: UUID) throws {
+        guard let job = jobs[id] else {
+            throw OffloadError.io("That transfer is not in the queue.")
+        }
+        guard Self.canRemove(phase: job.stored.phase) else {
+            throw OffloadError.io("Pause or cancel the transfer before removing it.")
+        }
+        jobs[id] = nil
+        order.removeAll { $0 == id }
+        persist()
+        publish()
+    }
+
+    public static func canRemove(phase: JobPhase) -> Bool {
+        switch phase {
+        case .paused, .cancelled, .failed, .completed, .completedWithErrors:
+            return true
+        case .queued, .running:
+            return false
         }
     }
 
@@ -345,6 +384,7 @@ public actor TransferQueue {
                     maxAttempts: job.stored.maxAttempts,
                     control: control
                 )
+                request.include = job.stored.include.map(Set.init)
                 request.onProgress = { [weak self] journal, speeds in
                     await self?.applyProgress(id, journal: journal, speeds: speeds)
                 }
@@ -633,4 +673,65 @@ private struct StoredJob: Codable, Sendable {
     var startedAt: Date?
     var endedAt: Date?
     var reportPath: String?
+    var include: [String]?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, phase, algorithm, header, destinations, kind, maxAttempts, activity, deckID, error, startedAt, endedAt, reportPath, include
+    }
+
+    init(id: UUID, name: String, phase: JobPhase, algorithm: HashAlgorithm, header: ReportHeader, destinations: [CopyDestination], kind: Kind, maxAttempts: Int, activity: [String], deckID: UUID?, error: String? = nil, startedAt: Date? = nil, endedAt: Date? = nil, reportPath: String? = nil, include: [String]? = nil) {
+        self.id = id
+        self.name = name
+        self.phase = phase
+        self.algorithm = algorithm
+        self.header = header
+        self.destinations = destinations
+        self.kind = kind
+        self.maxAttempts = maxAttempts
+        self.activity = activity
+        self.deckID = deckID
+        self.error = error
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.reportPath = reportPath
+        self.include = include
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        phase = try container.decode(JobPhase.self, forKey: .phase)
+        algorithm = try container.decode(HashAlgorithm.self, forKey: .algorithm)
+        header = try container.decode(ReportHeader.self, forKey: .header)
+        destinations = try container.decode([CopyDestination].self, forKey: .destinations)
+        kind = try container.decode(Kind.self, forKey: .kind)
+        maxAttempts = try container.decode(Int.self, forKey: .maxAttempts)
+        activity = try container.decode([String].self, forKey: .activity)
+        deckID = try container.decodeIfPresent(UUID.self, forKey: .deckID)
+        error = try container.decodeIfPresent(String.self, forKey: .error)
+        startedAt = try container.decodeIfPresent(Date.self, forKey: .startedAt)
+        endedAt = try container.decodeIfPresent(Date.self, forKey: .endedAt)
+        reportPath = try container.decodeIfPresent(String.self, forKey: .reportPath)
+        include = try container.decodeIfPresent([String].self, forKey: .include)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(phase, forKey: .phase)
+        try container.encode(algorithm, forKey: .algorithm)
+        try container.encode(header, forKey: .header)
+        try container.encode(destinations, forKey: .destinations)
+        try container.encode(kind, forKey: .kind)
+        try container.encode(maxAttempts, forKey: .maxAttempts)
+        try container.encode(activity, forKey: .activity)
+        try container.encodeIfPresent(deckID, forKey: .deckID)
+        try container.encodeIfPresent(error, forKey: .error)
+        try container.encodeIfPresent(startedAt, forKey: .startedAt)
+        try container.encodeIfPresent(endedAt, forKey: .endedAt)
+        try container.encodeIfPresent(reportPath, forKey: .reportPath)
+        try container.encodeIfPresent(include, forKey: .include)
+    }
 }

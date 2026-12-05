@@ -50,7 +50,7 @@ struct DecksView: View {
 
     private func phaseLabel(_ deck: DeckRecord) -> String {
         guard let live = model.deckLive[deck.id] else { return "Waiting" }
-        if let error = live.error, live.state == nil { return "Offline" }
+        if live.error != nil, live.state == nil { return "Offline" }
         return live.state?.phase.rawValue ?? "Unknown"
     }
 
